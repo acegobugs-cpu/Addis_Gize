@@ -2,6 +2,7 @@ package entities
 
 import (
 	"encoding/json"
+	"fmt"
 
 	"github.com/google/uuid"
 )
@@ -61,6 +62,9 @@ func (c *Cat) UnmarshalJSON(data []byte) error {
 			return err
 		}
 		c.Translations[Locale(key)] = t
+		if t.Locale != "" && t.Locale != Locale(key) {
+			return fmt.Errorf("locale mismatch: key %s does not match payload locale %s", key, t.Locale)
+		}
 
 	}
 

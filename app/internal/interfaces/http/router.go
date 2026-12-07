@@ -131,7 +131,7 @@ func (r *Router) setupMiddleware(l *limiter.Limiter) {
 
 	r.router.Use(chiMiddleware.Recoverer)
 	r.router.Use(chiMiddleware.Logger)
-	// r.router.Use(middleware.Timeout(r.config.Server.ReadTimeout))
+	r.router.Use(middleware.Timeout(r.config.Server.ReadTimeout))
 	r.router.Use(middleware.ContentType)
 
 	// CORS

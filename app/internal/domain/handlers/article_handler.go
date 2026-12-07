@@ -31,21 +31,22 @@ func NewArticleHandler(articleService *services.ArticleService, searchService *s
 	}
 }
 
-// CreateArticleRequest represents a create article request
-type CreateArticleRequest struct {
-	Tag          string                 `json:"tag"`
-	Media        map[string]any         `json:"media,omitempty"`
-	CategoryIDs  []uuid.UUID            `json:"category_ids"`
-	Translations []ArticleLocaleRequest `json:"translations"`
+type ArticleLocaleRequest struct {
+	// Require locale, optionally constrain length or exact matches (e.g., oneof=en am sw om)
+	Locale      string          `json:"locale" validate:"required,min=2,max=5"`
+	Title       string          `json:"title" validate:"required,min=3"`
+	Slug        string          `json:"slug" validate:"required"`
+	Description string          `json:"description" validate:"required"`
+	Content     json.RawMessage `json:"content,omitempty" validate:"required"`
 }
 
-// ArticleLocaleRequest represents an article locale request
-type ArticleLocaleRequest struct {
-	Locale      string          `json:"locale"`
-	Title       string          `json:"title"`
-	Slug        string          `json:"slug"`
-	Description string          `json:"description"`
-	Content     json.RawMessage `json:"content,omitempty"`
+type CreateArticleRequest struct {
+	Tag   string         `json:"tag" validate:"required"`
+	Media map[string]any `json:"media,omitempty"`
+	// Require at least one category
+	CategoryIDs []uuid.UUID `json:"category_ids" validate:"required,min=1"`
+	// Require at least one translation, and use "dive" to validate the structs inside the slice
+	Translations []ArticleLocaleRequest `json:"translations" validate:"required,min=1,dive"`
 }
 
 // CreateArticle handles creating a new article

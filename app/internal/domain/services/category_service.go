@@ -44,7 +44,7 @@ func (s *CategoryService) CreateCategory(ctx context.Context, locale entities.Lo
 
 	category := entities.NewCategory(locale, name, slug)
 	if err := s.categoryRepo.Create(ctx, category); err != nil {
-		return nil, errors.ErrInternalServer.W("Failed to create categoryy", "")
+		return nil, errors.ErrInternalServer.W("Failed to create category", "")
 	}
 
 	return category, nil

@@ -600,6 +600,7 @@ func (r *ArticleRepository) ListStories(ctx context.Context, lan entities.Locale
 				al.slug,
 				al.description,
 				al.content,
+				al.locale,
 				/* Number each article in chronological order (newest first) */
 				ROW_NUMBER() OVER (ORDER BY al.published_at DESC) AS row_num
 			FROM articles a
@@ -617,6 +618,7 @@ func (r *ArticleRepository) ListStories(ctx context.Context, lan entities.Locale
 			ra.slug, 
 			ra.description, 
 			ra.content,
+			ra.locale,
 			/* Subquery to fetch and aggregate categories into a JSON array */
 			(
 				SELECT COALESCE(
@@ -624,7 +626,8 @@ func (r *ArticleRepository) ListStories(ctx context.Context, lan entities.Locale
 						json_build_object(
 							'id', c.id,
 							'name', cl.name,
-							'slug', cl.slug
+							'slug', cl.slug,
+							'locale', cl.locale
 						)
 					), 
 					'[]'::json
@@ -663,6 +666,7 @@ func (r *ArticleRepository) ListStories(ctx context.Context, lan entities.Locale
 			&article.Slug,        // Added from article_locale
 			&article.Description, // Added from article_locale
 			&article.Content,     // Added from article_locale
+			&article.Locale,
 			&article.Categories,
 		)
 		if err != nil {

@@ -10,8 +10,9 @@ import { deleteLocale, getCategories, updateArticle, getArticleById } from "@/ap
 import { Article, ArticleTranslation } from "@/app/types/article";
 import MediaBlock from "@/app/(main)/components/mediaBlock";
 import TextEditor from "@/app/(main)/components/editor/textEditor";
-import { CategoryLocale } from "@/app/types/category";
+import { Cat, CategoryLocale } from "@/app/types/category";
 import { Media } from "@/app/types/media";
+import { Locale } from "@/app/types/locale";
 
 
 
@@ -21,11 +22,11 @@ export default function EditArticlePage() {
   const articleId = params?.id as string;
 
   const [article, setArticle] = useState<Article | null>(null);
-  const [categories, setCategories] = useState<CategoryLocale[]>([]);
+  const [categories, setCategories] = useState<Cat[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const [selectedLocale, setSelectedLocale] = useState("om");
+  const [selectedLocale, setSelectedLocale] = useState<Locale>("om");
   const [newLocale, setNewLocale] = useState("om");
   const [changingLocale, setChangingLocale] = useState(false);
   
@@ -145,7 +146,7 @@ export default function EditArticlePage() {
       const remainingLocales = Object.keys(formData.translations).filter(
         (l) => l !== selectedLocale
       );
-      setSelectedLocale(remainingLocales[0] || "om");
+      setSelectedLocale(remainingLocales[0] as Locale || "om" as Locale);
       setSuccess(true);
     } catch (err) {
       setError("Failed to delete translation");
@@ -187,7 +188,7 @@ export default function EditArticlePage() {
       };
 
       // Strip potential circular prototypes prior to sending
-      await updateArticle(articleId, JSON.parse(JSON.stringify(payload)));
+      await updateArticle(articleId, payload);
       setSuccess(true);
     } catch (err) {
       console.error("Update failed:", err);
@@ -197,10 +198,14 @@ export default function EditArticlePage() {
     }
   };
 
-  const categoryOptions = categories.map((cat) => ({
-    value: cat.id,
-    label: cat.name,
-  }));
+  const categoryOptions = categories.map((category: Cat) => {
+    const translation = category[selectedLocale];
+
+    return {
+      value: category.id,
+      label: translation?.name || `Missing Translation (${selectedLocale})`, 
+    };
+});
 
   const t = formData.translations[selectedLocale] || {};
 
@@ -263,7 +268,7 @@ export default function EditArticlePage() {
               </label>
               <select
                 value={selectedLocale}
-                onChange={(e) => setSelectedLocale(e.target.value)}
+                onChange={(e) => setSelectedLocale(e.target.value as Locale)}
                 className="border border-gray-300 bg-white text-gray-800 font-semibold text-sm px-3 py-1.5 rounded-lg focus:ring-2 focus:ring-indigo-500"
               >
                 {Object.keys(formData.translations).map((locale) => (
@@ -304,12 +309,12 @@ export default function EditArticlePage() {
                             ...rest,
                             [newLocale]: {
                               ...currentTranslation,
-                              locale: newLocale,
+                              locale: newLocale as Locale,
                             },
                           },
                         };
                       });
-                      setSelectedLocale(newLocale);
+                      setSelectedLocale(newLocale as Locale);
                       setChangingLocale(false);
                     }}
                     className="bg-emerald-600 text-white text-xs px-2.5 py-1.5 rounded-md hover:bg-emerald-700"

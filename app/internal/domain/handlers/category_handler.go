@@ -27,9 +27,9 @@ func NewCategoryHandler(categoryService *services.CategoryService) *CategoryHand
 
 // CreateCategoryRequest represents a create category request
 type CreateCategoryRequest struct {
-	Locale entities.Locale `json:"locale"`
-	Name   string          `json:"name"`
-	Slug   string          `json:"slug"`
+	Locale entities.Locale `json:"locale" validate:"required,min=2,max=5"`
+	Name   string          `json:"name" validate:"required,min=3"`
+	Slug   string          `json:"slug" validate:"required"`
 }
 
 // CreateCategory handles creating a new category
@@ -82,6 +82,7 @@ func (h *CategoryHandler) UpdateCategory(w http.ResponseWriter, r *http.Request)
 	id, err := uuid.Parse(idstr)
 	if err != nil {
 		h.handler.RespondError(w, errors.ErrBadRequest)
+		return
 	}
 
 	req, ok := r.Context().Value(ValidatedBodyKey).(CreateCategoryRequest)
@@ -96,7 +97,7 @@ func (h *CategoryHandler) UpdateCategory(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	h.handler.RespondJSON(w, http.StatusCreated, nil)
+	h.handler.RespondJSON(w, http.StatusNoContent, nil)
 }
 
 // DeleteCategory handles deleting a category

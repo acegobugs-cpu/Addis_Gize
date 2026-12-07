@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 
 	"github.com/go-playground/validator/v10"
@@ -80,21 +81,36 @@ func ValidateBody[T any](h *Handler, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req T
 
-		// 1. Centralized bounded reader + decode
+		// 1. Centralized bounded reader
 		r.Body = http.MaxBytesReader(w, r.Body, 10<<20) // Keeps max upload protection intact
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+
+		decoder := json.NewDecoder(r.Body)
+		// Disallow unknown fields to prevent silent structural issues
+		decoder.DisallowUnknownFields()
+
+		// 2. Decode the first (and only intended) JSON object
+		if err := decoder.Decode(&req); err != nil {
 			h.RespondError(w, errors.ErrInvalidInput.W("Malformed JSON payload", err.Error()))
 			return
 		}
 
-		// 2. Centralized Validation Run
+		// 3. Prevent multiple objects or massive trailing whitespace bypasses
+		// We expect this second decode to hit EOF if the payload is just a single object
+		var dummy struct{}
+		if err := decoder.Decode(&dummy); err != io.EOF {
+			// If we get nil here, there's a second JSON object.
+			// If we get an error other than EOF, there's garbage data.
+			h.RespondError(w, errors.ErrInvalidInput.W("Payload must contain exactly one JSON object", "Multiple objects or trailing garbage detected"))
+			return
+		}
+
+		// 4. Centralized Validation Run
 		if err := h.validator.Struct(req); err != nil {
-			// Optional improvement tip: loop through err.(validator.ValidationErrors) to fetch exact field names later
 			h.RespondError(w, errors.ErrInvalidInput.W("Validation failed", err.Error()))
 			return
 		}
 
-		// 3. Inject validated schema into Request Context
+		// 5. Inject validated schema into Request Context
 		ctx := context.WithValue(r.Context(), ValidatedBodyKey, req)
 		next(w, r.WithContext(ctx))
 	}

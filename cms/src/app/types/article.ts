@@ -1,4 +1,5 @@
 import { Cat, CategoryLocale } from "./category";
+import { Locale } from "./locale";
 import { Media } from "./media";
 
 export interface Article {
@@ -15,7 +16,7 @@ export interface Article {
 export interface ArticleTranslation {
   id: string;
   article_id?: string;
-  locale: string;
+  locale: Locale;
   title: string;
   slug: string;
   description?: string;

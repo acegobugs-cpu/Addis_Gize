@@ -1,3 +1,4 @@
+// app/api/proxy/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { client } from "@/app/lib/client";
 
@@ -8,41 +9,53 @@ async function proxyHandler(req: NextRequest) {
 
   const method = req.method.toUpperCase();
   const isMutation = ["POST", "PUT", "DELETE", "PATCH"].includes(method);
-
-  // 1. FIX: Manually pull the CSRF token directly from the incoming browser request headers
   const incomingCsrfToken = req.headers.get("X-CSRF-Token") || undefined;
-
-
 
   let body: any = undefined;
   if (isMutation && req.headers.get("content-type")?.includes("application/json")) {
     try {
       body = await req.json();
     } catch {
-      // Handle empty body
+      // Handle empty body gracefully
     }
   }
 
   try {
     let apiRes: Response;
-    if (isMutation) {
-      const options = { csrfToken: incomingCsrfToken };
-      if (method === "POST") apiRes = await client.post(finalPath, body, options);
-      else if (method === "PUT") apiRes = await client.put(finalPath, body, options);
-      else if (method === "DELETE") apiRes = await client.delete(finalPath, options);
-      else apiRes = await client.patch(finalPath, body, options);
-    } else {
-      apiRes = await client.get(finalPath);
-    }
+    const options = { csrfToken: incomingCsrfToken };
+    
+    if (method === "POST") apiRes = await client.post(finalPath, body, options);
+    else if (method === "PUT") apiRes = await client.put(finalPath, body, options);
+    else if (method === "DELETE") apiRes = await client.delete(finalPath, options);
+    else if (method === "PATCH") apiRes = await client.patch(finalPath, body, options);
+    else apiRes = await client.get(finalPath, options);
 
-    const resHeaders = new Headers(apiRes.headers);
-    const setCookie = apiRes.headers.get("set-cookie");
-    if (setCookie) {
-      resHeaders.set("Set-Cookie", setCookie);
-    }
+    // 1. Forward the exact status code from the backend
+    const status = apiRes.status;
 
-    return new NextResponse(apiRes.body, {
-      status: apiRes.status,
+    // 2. Safely read the response body as text to prevent stream consumption errors
+    const responseText = await apiRes.text();
+    let responseBody = responseText;
+    try {
+      // Attempt to parse as JSON if it exists, otherwise leave as string/empty
+      if (responseText) responseBody = JSON.parse(responseText);
+    } catch {}
+
+    // 3. Propagate all headers cleanly back to the browser
+    const resHeaders = new Headers();
+    
+    // Copy safe headers from the backend response
+    apiRes.headers.forEach((value, key) => {
+      // Do not forward content-encoding/length since we consumed the body
+      const safeKey = key.toLowerCase();
+      if (!["content-encoding", "content-length", "transfer-encoding"].includes(safeKey)) {
+        // Use append to handle multiple Set-Cookie headers correctly
+        resHeaders.append(key, value); 
+      }
+    });
+
+    return NextResponse.json(responseBody, {
+      status,
       headers: resHeaders,
     });
 

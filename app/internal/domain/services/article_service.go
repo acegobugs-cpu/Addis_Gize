@@ -85,7 +85,7 @@ func (s *ArticleService) CreateArticle(ctx context.Context, article *entities.Ar
 
 	// 🚀 Trigger background translation for missing locales!
 	if s.translationWorker != nil {
-		s.translationWorker.Enqueue(article.ID)
+		s.translationWorker.Enqueue(*ID)
 	}
 
 	return nil

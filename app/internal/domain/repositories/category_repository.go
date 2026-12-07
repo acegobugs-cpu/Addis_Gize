@@ -210,6 +210,7 @@ func (r *CategoryRepository) List(ctx context.Context) ([]*entities.Cat, error) 
 		if locale != nil && name != nil && slug != nil {
 			loc := entities.Locale(*locale)
 			cat.Translations[loc] = entities.CatTranslation{
+				ID:     *id,
 				Locale: loc,
 				Name:   *name,
 				Slug:   *slug,
