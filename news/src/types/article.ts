@@ -1,4 +1,4 @@
-import { Category } from "./category";
+import { Cat, CategoryLocale } from "./category";
 import { Media } from "./media";
 
 export interface Article {
@@ -6,7 +6,7 @@ export interface Article {
   tag: string;
   media?: Media;
   category_ids: string[];
-  categories: Category[];
+  categories: Cat[];
   translations: ArticleTranslation[];
   created_at: string;
   updated_at: string;
@@ -30,7 +30,7 @@ export interface ArticleUpdate {
   tag: string;
   media?: Media;
   category_ids: number[];
-  categories?: Category[];
+  categories?: Cat[];
   translations: Record<string, Partial<ArticleTranslation>>;
   updated_at: string;
 }
@@ -40,7 +40,7 @@ export interface Story {
   article_id?: string;
   tag: string;
   media?: Media;
-  categories: Category[];
+  categories: CategoryLocale[];
   locale: string;
   title: string;
   slug: string;

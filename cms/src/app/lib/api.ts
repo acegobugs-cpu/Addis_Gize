@@ -48,7 +48,7 @@ async function handleResponse<T>(response: Response): Promise<AppResponse<T>> {
 
 export async function loginUser(email_or_username: string, password: string) {
   const res = await backend.post("/auth/login", { email_or_username, password });
-  return handleResponse<{ email_or_username: string; password: string }>(res);
+  return handleResponse<User>(res);
 }
 
 export async function RegisterUser(slug: string, data: RegisterData) {

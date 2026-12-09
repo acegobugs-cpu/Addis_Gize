@@ -588,9 +588,9 @@ func (r *ArticleRepository) List(ctx context.Context, lang string, limit, offset
 
 func (r *ArticleRepository) ListStories(ctx context.Context, lan entities.Locale, limit, offset int) ([]*entities.Story, error) {
 	query := `
-        WITH ranked_articles AS (
+		WITH ranked_articles AS (
 			SELECT 
-				a.id As article_id, 
+				a.id AS article_id, 
 				a.tag, 
 				a.media, 
 				al.id,
@@ -601,7 +601,6 @@ func (r *ArticleRepository) ListStories(ctx context.Context, lan entities.Locale
 				al.description,
 				al.content,
 				al.locale,
-				/* Number each article in chronological order (newest first) */
 				ROW_NUMBER() OVER (ORDER BY al.published_at DESC) AS row_num
 			FROM articles a
 			INNER JOIN article_locale al ON a.id = al.article_id
@@ -619,7 +618,6 @@ func (r *ArticleRepository) ListStories(ctx context.Context, lan entities.Locale
 			ra.description, 
 			ra.content,
 			ra.locale,
-			/* Subquery to fetch and aggregate categories into a JSON array */
 			(
 				SELECT COALESCE(
 					json_agg(
@@ -636,15 +634,16 @@ func (r *ArticleRepository) ListStories(ctx context.Context, lan entities.Locale
 				INNER JOIN categories c ON ac.category_id = c.id
 				INNER JOIN category_locale cl ON c.id = cl.category_id
 				WHERE ac.article_id = ra.article_id 
-				AND cl.locale = $1
+				  AND cl.locale = $1
 			) AS categories
 		FROM ranked_articles ra
-		/* Include everything from last 24h, or top 24 newest overall */
 		WHERE ra.published_at >= NOW() - INTERVAL '24 hours' 
-		OR ra.row_num <= 24
-		ORDER BY ra.published_at DESC;
-    `
-	rows, err := r.db.Query(ctx, query, lan)
+		   OR ra.row_num <= 24
+		ORDER BY ra.published_at DESC
+		LIMIT $2 OFFSET $3
+	`
+
+	rows, err := r.db.Query(ctx, query, lan, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list articles: %w", err)
 	}
@@ -654,7 +653,6 @@ func (r *ArticleRepository) ListStories(ctx context.Context, lan entities.Locale
 	for rows.Next() {
 		article := &entities.Story{}
 
-		// Scan both base article fields and localized fields
 		err := rows.Scan(
 			&article.ArticleID,
 			&article.Tag,
@@ -662,10 +660,10 @@ func (r *ArticleRepository) ListStories(ctx context.Context, lan entities.Locale
 			&article.ID,
 			&article.PublishedAt,
 			&article.UpdatedAt,
-			&article.Title,       // Added from article_locale
-			&article.Slug,        // Added from article_locale
-			&article.Description, // Added from article_locale
-			&article.Content,     // Added from article_locale
+			&article.Title,
+			&article.Slug,
+			&article.Description,
+			&article.Content,
 			&article.Locale,
 			&article.Categories,
 		)
@@ -717,12 +715,11 @@ func (r *ArticleRepository) Search(ctx context.Context, query string, limit, off
 }
 
 func (r *ArticleRepository) ListByCategory(ctx context.Context, lang, cat string) (*entities.CategoryArticle, error) {
-	// Query to get categories with their articles filtered by language
 	query := `
 		SELECT 
 			c.id AS category_id,
-			c.name AS category_name,
-			c.slug AS category_slug,
+			cl.name AS category_name,
+			cl.slug AS category_slug,
 			a.id AS article_id,
 			a.tag,
 			a.media,
@@ -734,16 +731,19 @@ func (r *ArticleRepository) ListByCategory(ctx context.Context, lang, cat string
 			al.published_at,
 			al.updated_at
 		FROM categories c
+		INNER JOIN category_locale cl ON c.id = cl.category_id
 		INNER JOIN article_category ac ON c.id = ac.category_id
 		INNER JOIN articles a ON ac.article_id = a.id
 		INNER JOIN article_locale al ON a.id = al.article_id
-		WHERE al.locale = $1 AND c.slug = $2
+		WHERE cl.locale = $1
+		  AND cl.slug = $2
+		  AND al.locale = $1
 		ORDER BY al.published_at DESC
 	`
 
 	rows, err := r.db.Query(ctx, query, lang, cat)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query articles by categories: %w", err)
+		return nil, fmt.Errorf("failed to query articles by category: %w", err)
 	}
 	defer rows.Close()
 
@@ -755,7 +755,7 @@ func (r *ArticleRepository) ListByCategory(ctx context.Context, lang, cat string
 			catName  string
 			catSlug  string
 			story    entities.Story
-			rawMedia []byte // Use []byte to safely unmarshal JSONB media columns
+			rawMedia []byte
 		)
 
 		err := rows.Scan(
@@ -777,7 +777,6 @@ func (r *ArticleRepository) ListByCategory(ctx context.Context, lang, cat string
 			return nil, fmt.Errorf("failed to scan row: %w", err)
 		}
 
-		// Unmarshal media JSON into map/struct if present
 		if len(rawMedia) > 0 {
 			var mediaMap map[string]any
 			if err := json.Unmarshal(rawMedia, &mediaMap); err == nil {
@@ -785,7 +784,6 @@ func (r *ArticleRepository) ListByCategory(ctx context.Context, lang, cat string
 			}
 		}
 
-		// Initialize CategoryArticle on first iteration
 		if result == nil {
 			result = &entities.CategoryArticle{
 				ID:       catID.String(),
@@ -802,20 +800,19 @@ func (r *ArticleRepository) ListByCategory(ctx context.Context, lang, cat string
 		return nil, fmt.Errorf("rows iteration error: %w", err)
 	}
 
-	// Handle case where category exists but has no articles, or category doesn't exist
 	if result == nil {
 		return nil, fmt.Errorf("no category or articles found for slug: %s in lang: %s", cat, lang)
 	}
 
 	return result, nil
 }
+
 func (r *ArticleRepository) ListByCategories(ctx context.Context, lang string) ([]*entities.CategoryArticle, error) {
-	// Query to get categories with their articles filtered by language
 	query := `
 		SELECT 
 			c.id AS category_id,
-			c.name AS category_name,
-			c.slug AS category_slug,
+			cl.name AS category_name,
+			cl.slug AS category_slug,
 			a.id AS article_id,
 			a.tag,
 			a.media,
@@ -827,11 +824,13 @@ func (r *ArticleRepository) ListByCategories(ctx context.Context, lang string) (
 			al.published_at,
 			al.updated_at
 		FROM categories c
+		INNER JOIN category_locale cl ON c.id = cl.category_id
 		INNER JOIN article_category ac ON c.id = ac.category_id
 		INNER JOIN articles a ON ac.article_id = a.id
 		INNER JOIN article_locale al ON a.id = al.article_id
-		WHERE al.locale = $1
-		ORDER BY c.name ASC, al.published_at DESC
+		WHERE cl.locale = $1
+		  AND al.locale = $1
+		ORDER BY cl.name ASC, al.published_at DESC
 	`
 
 	rows, err := r.db.Query(ctx, query, lang)
@@ -840,7 +839,6 @@ func (r *ArticleRepository) ListByCategories(ctx context.Context, lang string) (
 	}
 	defer rows.Close()
 
-	// Map to track and build unique CategoryArticle objects
 	categoryMap := make(map[uuid.UUID]*entities.CategoryArticle)
 	var categoryIDs []uuid.UUID
 
@@ -872,10 +870,8 @@ func (r *ArticleRepository) ListByCategories(ctx context.Context, lang string) (
 			return nil, fmt.Errorf("failed to scan row: %w", err)
 		}
 
-		// Convert JSON map to your Media entity if needed
 		story.Media = mediaMap
 
-		// Check if category already exists in map
 		catArticle, exists := categoryMap[catID]
 		if !exists {
 			catArticle = &entities.CategoryArticle{
@@ -895,7 +891,6 @@ func (r *ArticleRepository) ListByCategories(ctx context.Context, lang string) (
 		return nil, fmt.Errorf("rows iteration error: %w", err)
 	}
 
-	// Preserve category order
 	result := make([]*entities.CategoryArticle, 0, len(categoryIDs))
 	for _, id := range categoryIDs {
 		result = append(result, categoryMap[id])

@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { usePathname, useRouter } from 'next/navigation';
 import { useLocale } from './TranslationProvider';
 import { Locale, SUPPORTED_LOCALES } from '@/types/locale';
+import { CategoryLocale} from '@/types/category';
 
 // 1. Define Supported Languages and Component Interfaces
 const NAME = ({lan}: {lan: Locale}) =>{
@@ -31,11 +32,7 @@ const NAME = ({lan}: {lan: Locale}) =>{
 )
 }
 
-export interface Section {
-  id: string | number;
-  name: string;
-  slug: string;
-}
+export type Section = CategoryLocale;
 
 export interface HeaderProps {
   sections: Section[];
@@ -242,15 +239,17 @@ export default function Header({ sections }: HeaderProps) {
               className="flex overflow-x-auto no-scrollbar scroll-smooth snap-x snap-mandatory 
                         space-x-4 text-sm uppercase font-semibold text-muted mx-10"
             >
-              {sections.map((item) => (
-                <a
-                  key={item.id}
-                  href={`/${lan}/section/${item.slug}`}
-                  className="snap-start shrink-0 hover:text-east transition-colors whitespace-nowrap py-1"
-                >
-                  {item.name}
-                </a>
-              ))}
+              {sections.map((tr) => {
+                return (
+                  <a
+                    key={tr.id}
+                    href={`/${lan}/section/${tr.slug}`}
+                    className="snap-start shrink-0 hover:text-east transition-colors whitespace-nowrap py-1"
+                  >
+                    {tr.name}
+                  </a>
+                );
+              })}
             </nav>
 
             {/* Right button */}
@@ -286,16 +285,18 @@ export default function Header({ sections }: HeaderProps) {
             </button>
           </div>
           <div className="flex flex-col space-y-4 p-6 text-sm uppercase font-semibold text-ink overflow-y-auto">
-            {sections.map((item) => (
-              <a
-                key={item.id}
-                href={`/${lan}/section/${item.slug}`}
-                className="hover:text-east transition-colors whitespace-nowrap py-1 border-b border-border/50"
-                onClick={() => setIsOpen(false)}
-              >
-                {item.name}
-              </a>
-            ))}
+            {sections.map((tr) => {
+              return (
+                <a
+                  key={tr.id}
+                  href={`/${lan}/section/${tr.slug}`}
+                  className="hover:text-east transition-colors whitespace-nowrap py-1 border-b border-border/50"
+                  onClick={() => setIsOpen(false)}
+                >
+                  {tr.name}
+                </a>
+              );
+            })}
           </div>
         </nav>
         </div>
@@ -322,15 +323,17 @@ export default function Header({ sections }: HeaderProps) {
               className="flex overflow-x-auto no-scrollbar scroll-smooth snap-x snap-mandatory 
                         space-x-4 text-sm uppercase font-semibold text-muted mx-10"
             >
-              {sections.map((item) => (
-                <a
-                  key={item.id}
-                  href={`/${lan}/section/${item.slug}`}
-                  className="snap-start shrink-0 hover:text-east transition-colors whitespace-nowrap py-1"
-                >
-                  {item.name}
-                </a>
-              ))}
+              {sections.map((tr) => {
+                return (
+                  <a
+                    key={tr.id}
+                    href={`/${lan}/section/${tr.slug}`}
+                    className="snap-start shrink-0 hover:text-east transition-colors whitespace-nowrap py-1"
+                  >
+                    {tr.name}
+                  </a>
+                );
+              })}
             </nav>
 
             {/* Right button */}

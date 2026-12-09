@@ -1,7 +1,7 @@
 'use client';
 
 import MediaRenderer from '@/app/components/MediaRenderer';
-import { CategoryArticle } from '@/types/category';
+import { CategoryLocale, CategoryArticle} from '@/types/category';
 import { useEffect, useState } from 'react';
 
 interface CategoryArticleListProps {
@@ -74,7 +74,10 @@ export default function CategoryArticleList({
             <div className="p-4 flex flex-col justify-between flex-1 space-y-2">
               <p className="text-xs md:text-sm text-indigo-600 font-medium">
                 {Array.isArray(parsedCategory)
-                  ? parsedCategory.map((cat: any) => cat.name).join(' | ')
+                  ? parsedCategory
+                      .map((cat: CategoryLocale) => cat.name)
+                      .filter(Boolean)
+                      .join(' | ')
                   : ''}
               </p>
               <h2 className="text-base md:text-xl font-serif font-bold text-gray-900 hover:text-indigo-600 transition-colors">

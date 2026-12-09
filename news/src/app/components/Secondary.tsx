@@ -50,8 +50,8 @@ export default function Secondary({ stories }: { stories: Story[] }) {
               {story.categories && story.categories.length > 0 && (
                 <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-east">
                   {story.categories
-                    ?.filter(cat => cat?.name)
-                    .map(cat => cat.name)
+                    ?.map(cat => cat.name)
+                    .filter(Boolean)
                     .join(' • ')}
                 </div>
               )}

@@ -33,8 +33,8 @@ export default function MoreStories({ stories }: { stories: Story[] }) {
               {story.categories && story.categories.length > 0 && (
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-east">
                   {story.categories
-                    .filter((cat) => cat?.name)
-                    .map((cat) => cat.name)
+                    .map((cat) => cat?.name)
+                    .filter(Boolean)
                     .join(' • ')}
                 </span>
               )}

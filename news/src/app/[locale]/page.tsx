@@ -19,6 +19,8 @@ export default async function Home({ params }: HomePageProps) {
   // Fetch articles based on resolved locale
   const articles = (await fetchArticles(locale))?.data || [];
 
+  console.log(articles[0]?.categories);
+
   // Filter articles based on tag metadata
   const primaryStories = articles.filter(
     (article) =>

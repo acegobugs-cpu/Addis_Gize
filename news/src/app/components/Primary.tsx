@@ -92,8 +92,8 @@ export default function Primary({ stories }: PrimaryProps) {
               {story.categories && story.categories.length > 0 && (
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-east">
                   {story.categories
-                    .filter((cat) => cat?.name)
-                    .map((cat) => cat.name)
+                    .map((cat) => cat?.name)
+                    .filter(Boolean)
                     .join(' • ')}
                 </div>
               )}

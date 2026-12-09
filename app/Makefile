@@ -5,7 +5,7 @@ MIG_DIR=migrations
 
 .PHONY: mig-status mig-create mig-up mig-down mig-reset mig-redo
 
-app:
+addis:
 	go run ./cmd/server
 
 mig-status:
