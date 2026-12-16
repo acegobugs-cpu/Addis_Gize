@@ -121,6 +121,20 @@ export function LiveSessionsProvider({
       }
     });
 
+    eventSource.addEventListener("session_updated", (event: MessageEvent) => {
+      try {
+        const updated = JSON.parse(event.data) as LiveSession;
+        if (!updated?.id) return;
+        setActiveSessions((prev) =>
+          prev.map((s) =>
+            s.id === updated.id && updated.version >= s.version ? updated : s
+          )
+        );
+      } catch {
+        // Ignore malformed session_updated payload
+      }
+    });
+
     return () => {
       eventSource.close();
       setIsConnected(false);

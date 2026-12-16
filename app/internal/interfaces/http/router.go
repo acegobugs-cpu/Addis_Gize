@@ -298,6 +298,7 @@ func (r *Router) setupRoutes(l *limiter.Limiter) {
 		router.Route("/live-sessions", func(router chi.Router) {
 			router.Get("/", r.liveSessionHandler.ListActiveSessions)
 			router.Get("/stream", r.liveSessionHandler.Stream)
+			router.Get("/{id}", r.liveSessionHandler.GetSessionByID)
 		})
 
 		// Admin live session management routes
@@ -305,6 +306,8 @@ func (r *Router) setupRoutes(l *limiter.Limiter) {
 			router.Use(r.csrfProtection.Middleware)
 			router.Use(r.authMiddleware.Middleware)
 			router.Post("/", handlers.ValidateBody[handlers.StartLiveSessionRequest](r.handler, r.liveSessionHandler.StartSession))
+			router.Post("/locale", handlers.ValidateBody[handlers.AddLiveSessionLocaleRequest](r.handler, r.liveSessionHandler.AddLocale))
+			router.Patch("/{id}", r.liveSessionHandler.UpdateSession)
 			router.Post("/{id}/end", r.liveSessionHandler.EndSession)
 		})
 	})

@@ -1,46 +1,67 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { Radio, Play, Square, RefreshCw, ExternalLink } from "lucide-react";
+import Link from "next/link";
+import Select from "react-select";
+import {
+  Radio,
+  Play,
+  Square,
+  RefreshCw,
+  ExternalLink,
+  Pencil,
+  Languages,
+} from "lucide-react";
 import {
   endLiveSession,
   getActiveLiveSessions,
+  getCategories,
   startLiveSession,
 } from "@/app/lib/api";
+import { Cat } from "@/app/types/category";
+import { Locale } from "@/app/types/locale";
 import { LiveSession } from "@/app/types/liveSession";
 
 function slugify(value: string): string {
   return value
-    .toLowerCase()
+    .slice(0, 250)
+    .normalize("NFKD")
+    .replace(/[^\u1200-\u137F\w\s-]/gu, "")
     .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/\s+/g, "-")
+    .toLowerCase();
 }
 
 export default function LiveSessionsPage() {
   const [sessions, setSessions] = useState<LiveSession[]>([]);
+  const [categories, setCategories] = useState<Cat[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [endingId, setEndingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  const [locale, setLocale] = useState<Locale>("am");
   const [title, setTitle] = useState("");
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
-  const [category, setCategory] = useState("");
+  const [categoryIds, setCategoryIds] = useState<string[]>([]);
   const [summary, setSummary] = useState("");
   const [streamUrl, setStreamUrl] = useState("");
 
-  const loadSessions = useCallback(async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await getActiveLiveSessions();
-      setSessions(Array.isArray(res.data) ? res.data : []);
+      const [sessionsRes, categoriesRes] = await Promise.all([
+        getActiveLiveSessions(),
+        getCategories(),
+      ]);
+      setSessions(Array.isArray(sessionsRes.data) ? sessionsRes.data : []);
+      setCategories(Array.isArray(categoriesRes.data) ? categoriesRes.data : []);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to load active sessions"
+        err instanceof Error ? err.message : "Failed to load live sessions"
       );
     } finally {
       setLoading(false);
@@ -48,8 +69,8 @@ export default function LiveSessionsPage() {
   }, []);
 
   useEffect(() => {
-    loadSessions();
-  }, [loadSessions]);
+    loadData();
+  }, [loadData]);
 
   const handleTitleChange = (val: string) => {
     setTitle(val);
@@ -57,6 +78,14 @@ export default function LiveSessionsPage() {
       setSlug(slugify(val));
     }
   };
+
+  const categoryOptions = categories.map((cat: Cat) => {
+    const translation = cat[locale];
+    return {
+      value: cat.id,
+      label: translation?.name || `Missing Translation (${locale})`,
+    };
+  });
 
   const handleStart = async (e: FormEvent) => {
     e.preventDefault();
@@ -66,24 +95,29 @@ export default function LiveSessionsPage() {
 
     try {
       const res = await startLiveSession({
-        title: title.trim(),
-        slug: slug.trim(),
-        category: category.trim() || undefined,
-        summary: summary.trim() || undefined,
         stream_url: streamUrl.trim() || undefined,
+        category_ids: categoryIds,
+        translations: [
+          {
+            locale,
+            title: title.trim(),
+            slug: slug.trim(),
+            summary: summary.trim() || undefined,
+          },
+        ],
       });
 
       if (res.data) {
         setSessions((prev) => [res.data!, ...prev]);
       } else {
-        await loadSessions();
+        await loadData();
       }
 
-      setSuccess(`Live session "${title.trim()}" started.`);
+      setSuccess(`Live session "${title.trim()}" (${locale}) started.`);
       setTitle("");
       setSlug("");
       setSlugEdited(false);
-      setCategory("");
+      setCategoryIds([]);
       setSummary("");
       setStreamUrl("");
     } catch (err) {
@@ -100,10 +134,15 @@ export default function LiveSessionsPage() {
     setSuccess(null);
     setEndingId(session.id);
 
+    const displayTitle =
+      session.translations?.find((t) => t.locale === locale)?.title ||
+      session.translations?.[0]?.title ||
+      session.id;
+
     try {
       await endLiveSession(session.id);
       setSessions((prev) => prev.filter((s) => s.id !== session.id));
-      setSuccess(`Live session "${session.title}" ended.`);
+      setSuccess(`Live session "${displayTitle}" ended.`);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to end live session"
@@ -122,14 +161,13 @@ export default function LiveSessionsPage() {
             Live Sessions
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Start and end independent live broadcasts. Changes are pushed to
-            readers in real time.
+            Start and end localized live broadcasts across supported languages.
           </p>
         </div>
 
         <button
           type="button"
-          onClick={loadSessions}
+          onClick={loadData}
           disabled={loading}
           className="inline-flex items-center gap-2 rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium text-ink hover:bg-canvas transition-colors disabled:opacity-50"
         >
@@ -154,6 +192,44 @@ export default function LiveSessionsPage() {
       <section className="rounded-xl border border-border bg-surface p-6 shadow-sm">
         <h2 className="text-lg font-semibold mb-4">Start New Live Stream</h2>
         <form onSubmit={handleStart} className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-muted uppercase">
+              Language *
+            </label>
+            <select
+              value={locale}
+              onChange={(e) => setLocale(e.target.value as Locale)}
+              required
+              className="w-full rounded-md border border-border bg-canvas px-3 py-2 text-sm text-ink outline-none focus:border-east"
+            >
+              <option value="om">Oromo (om)</option>
+              <option value="am">Amharic (am)</option>
+              <option value="en">English (en)</option>
+              <option value="sw">Swahili (sw)</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-muted uppercase">
+              Categories
+            </label>
+            <Select
+              instanceId="live-session-category-select"
+              isMulti
+              options={categoryOptions}
+              value={categoryOptions.filter((opt) =>
+                categoryIds.includes(opt.value)
+              )}
+              onChange={(selected) =>
+                setCategoryIds(
+                  selected ? selected.map((opt) => opt.value) : []
+                )
+              }
+              className="text-sm text-black"
+              classNamePrefix="react-select"
+            />
+          </div>
+
           <div>
             <label className="mb-1 block text-xs font-medium text-muted uppercase">
               Title *
@@ -187,20 +263,7 @@ export default function LiveSessionsPage() {
             />
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-muted uppercase">
-              Category
-            </label>
-            <input
-              type="text"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              placeholder="Politics"
-              className="w-full rounded-md border border-border bg-canvas px-3 py-2 text-sm text-ink outline-none focus:border-east"
-            />
-          </div>
-
-          <div>
+          <div className="md:col-span-2">
             <label className="mb-1 block text-xs font-medium text-muted uppercase">
               Stream URL
             </label>
@@ -255,55 +318,90 @@ export default function LiveSessionsPage() {
           </p>
         ) : (
           <div className="divide-y divide-border">
-            {sessions.map((session) => (
-              <div
-                key={session.id}
-                className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                      LIVE
-                    </span>
-                    {session.category && (
-                      <span className="text-xs font-medium uppercase text-muted">
-                        {session.category}
-                      </span>
-                    )}
-                    <span className="text-xs text-muted">/{session.slug}</span>
-                  </div>
-                  <h3 className="mt-1 text-base font-semibold text-ink">
-                    {session.title}
-                  </h3>
-                  {session.summary && (
-                    <p className="mt-0.5 text-xs text-muted line-clamp-2">
-                      {session.summary}
-                    </p>
-                  )}
-                  {session.stream_url && (
-                    <a
-                      href={session.stream_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mt-1 inline-flex items-center gap-1 text-xs text-east hover:underline"
-                    >
-                      {session.stream_url}
-                      <ExternalLink size={12} />
-                    </a>
-                  )}
-                </div>
+            {sessions.map((session) => {
+              const tr =
+                session.translations?.find((t) => t.locale === locale) ||
+                session.translations?.[0];
+              const categoryNames = (session.categories || [])
+                .map((c) => c[locale]?.name || c.en?.name || c.am?.name)
+                .filter(Boolean);
 
-                <button
-                  type="button"
-                  onClick={() => handleEnd(session)}
-                  disabled={endingId === session.id}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-red-500/40 bg-red-600/10 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-600 hover:text-white transition-colors disabled:opacity-50"
+              return (
+                <div
+                  key={session.id}
+                  className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <Square size={14} />
-                  {endingId === session.id ? "Ending..." : "End Stream"}
-                </button>
-              </div>
-            ))}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                        LIVE
+                      </span>
+                      {tr && (
+                        <span className="rounded bg-canvas px-1.5 py-0.5 text-[10px] font-semibold uppercase text-muted border border-border">
+                          {tr.locale}
+                        </span>
+                      )}
+                      {categoryNames.map((name, idx) => (
+                        <span
+                          key={idx}
+                          className="text-xs font-medium uppercase text-muted"
+                        >
+                          {name}
+                        </span>
+                      ))}
+                      {tr && (
+                        <span className="text-xs text-muted">/{tr.slug}</span>
+                      )}
+                    </div>
+                    <h3 className="mt-1 text-base font-semibold text-ink">
+                      {tr?.title || session.id}
+                    </h3>
+                    {tr?.summary && (
+                      <p className="mt-0.5 text-xs text-muted line-clamp-2">
+                        {tr.summary}
+                      </p>
+                    )}
+                    {session.stream_url && (
+                      <a
+                        href={session.stream_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1 inline-flex items-center gap-1 text-xs text-east hover:underline"
+                      >
+                        {session.stream_url}
+                        <ExternalLink size={12} />
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Link
+                      href={`/live-sessions/${session.id}/edit`}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-border bg-canvas px-3 py-2 text-xs font-semibold text-ink hover:bg-surface transition-colors"
+                    >
+                      <Pencil size={13} />
+                      Edit
+                    </Link>
+                    <Link
+                      href={`/live-sessions/${session.id}/locale`}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-border bg-canvas px-3 py-2 text-xs font-semibold text-ink hover:bg-surface transition-colors"
+                    >
+                      <Languages size={13} />
+                      Add Locale
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => handleEnd(session)}
+                      disabled={endingId === session.id}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-red-500/40 bg-red-600/10 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-600 hover:text-white transition-colors disabled:opacity-50"
+                    >
+                      <Square size={14} />
+                      {endingId === session.id ? "Ending..." : "End Stream"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </section>

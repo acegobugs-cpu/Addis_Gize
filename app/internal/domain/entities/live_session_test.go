@@ -23,24 +23,53 @@ func TestLiveSessionStatusConstants(t *testing.T) {
 	}
 }
 
-func TestLiveSessionJSONSerialization(t *testing.T) {
+func TestLiveSessionJSONSerializationAndLocaleLookup(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
-	summary := "Breaking coverage"
-	category := "politics"
+	summaryEn := "Breaking coverage"
+	summaryAm := "ሰበር ዜና"
 	streamURL := "https://stream.example.com/live/index.m3u8"
+	sessionID := uuid.New()
+	catID := uuid.New()
 
 	session := LiveSession{
-		ID:        uuid.New(),
-		Slug:      "breaking-news-live",
-		Title:     "Breaking News Live",
-		Summary:   &summary,
-		Category:  &category,
+		ID:        sessionID,
 		StreamURL: &streamURL,
 		Status:    LiveSessionStatusLive,
 		Version:   1,
 		StartedAt: &now,
 		CreatedAt: now,
 		UpdatedAt: now,
+		Translations: []*LiveSessionLocale{
+			{
+				ID:            uuid.New(),
+				LiveSessionID: sessionID,
+				Locale:        LocaleEnglish,
+				Title:         "Breaking News Live",
+				Slug:          "breaking-news-live",
+				Summary:       &summaryEn,
+				CreatedAt:     now,
+				UpdatedAt:     now,
+			},
+			{
+				ID:            uuid.New(),
+				LiveSessionID: sessionID,
+				Locale:        LocaleAmharic,
+				Title:         "ሰበር ዜና ቀጥታ",
+				Slug:          "seber-zena-ketita",
+				Summary:       &summaryAm,
+				CreatedAt:     now,
+				UpdatedAt:     now,
+			},
+		},
+		Categories: []Cat{
+			{
+				ID: catID,
+				Translations: map[Locale]CatTranslation{
+					LocaleEnglish: {ID: uuid.New(), Locale: LocaleEnglish, Name: "Politics", Slug: "politics"},
+					LocaleAmharic: {ID: uuid.New(), Locale: LocaleAmharic, Name: "ፖለቲካ", Slug: "politics-am"},
+				},
+			},
+		},
 	}
 
 	raw, err := json.Marshal(session)
@@ -53,17 +82,20 @@ func TestLiveSessionJSONSerialization(t *testing.T) {
 		t.Fatalf("failed to unmarshal LiveSession: %v", err)
 	}
 
-	if decoded.ID != session.ID || decoded.Slug != session.Slug || decoded.Title != session.Title {
-		t.Fatalf("decoded identity mismatch: got %+v, want %+v", decoded, session)
-	}
-	if decoded.Status != LiveSessionStatusLive || decoded.Version != 1 {
-		t.Fatalf("decoded status/version mismatch: got status=%s version=%d", decoded.Status, decoded.Version)
-	}
-	if decoded.Summary == nil || *decoded.Summary != summary {
-		t.Fatalf("expected summary %q, got %v", summary, decoded.Summary)
+	if decoded.ID != session.ID || len(decoded.Translations) != 2 || len(decoded.Categories) != 1 {
+		t.Fatalf("decoded mismatch: got %+v", decoded)
 	}
 	if decoded.EndedAt != nil {
 		t.Fatalf("expected nil EndedAt, got %v", decoded.EndedAt)
+	}
+
+	amTr := decoded.TranslationForLocale(LocaleAmharic)
+	if amTr == nil || amTr.Title != "ሰበር ዜና ቀጥታ" {
+		t.Fatalf("expected Amharic translation, got %+v", amTr)
+	}
+	fallbackTr := decoded.TranslationForLocale(LocaleSwahili)
+	if fallbackTr == nil || fallbackTr.Locale != LocaleEnglish {
+		t.Fatalf("expected fallback to first translation, got %+v", fallbackTr)
 	}
 }
 

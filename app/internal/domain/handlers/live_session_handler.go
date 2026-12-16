@@ -28,13 +28,19 @@ func NewLiveSessionHandler(service *services.LiveSessionService) *LiveSessionHan
 	}
 }
 
-// StartLiveSessionRequest represents the payload for creating and starting a live session.
+// LiveSessionLocaleRequest represents a single localized live session translation.
+type LiveSessionLocaleRequest struct {
+	Locale  entities.Locale `json:"locale" validate:"required,min=2,max=5"`
+	Title   string          `json:"title" validate:"required,min=2,max=255"`
+	Slug    string          `json:"slug" validate:"required,min=2,max=255"`
+	Summary *string         `json:"summary,omitempty"`
+}
+
+// StartLiveSessionRequest represents the payload for creating and starting a localized live session.
 type StartLiveSessionRequest struct {
-	Slug      string  `json:"slug" validate:"required,min=2,max=255"`
-	Title     string  `json:"title" validate:"required,min=2,max=255"`
-	Summary   *string `json:"summary,omitempty"`
-	Category  *string `json:"category,omitempty" validate:"omitempty,max=100"`
-	StreamURL *string `json:"stream_url,omitempty" validate:"omitempty,url"`
+	StreamURL    *string                    `json:"stream_url,omitempty" validate:"omitempty,url"`
+	CategoryIDs  []uuid.UUID                `json:"category_ids,omitempty"`
+	Translations []LiveSessionLocaleRequest `json:"translations" validate:"required,min=1,dive"`
 }
 
 // StartSession handles POST /api/v1/admin/live-sessions.
@@ -45,12 +51,24 @@ func (h *LiveSessionHandler) StartSession(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	translations := make([]entities.CreateLiveSessionLocaleParams, 0, len(req.Translations))
+	for _, tr := range req.Translations {
+		if !tr.Locale.IsValid() {
+			h.handler.RespondError(w, errors.ErrInvalidInput.W("Invalid locale", string(tr.Locale)))
+			return
+		}
+		translations = append(translations, entities.CreateLiveSessionLocaleParams{
+			Locale:  tr.Locale,
+			Title:   tr.Title,
+			Slug:    tr.Slug,
+			Summary: tr.Summary,
+		})
+	}
+
 	session, err := h.service.StartSession(r.Context(), entities.CreateLiveSessionParams{
-		Slug:      req.Slug,
-		Title:     req.Title,
-		Summary:   req.Summary,
-		Category:  req.Category,
-		StreamURL: req.StreamURL,
+		StreamURL:    req.StreamURL,
+		CategoryIDs:  req.CategoryIDs,
+		Translations: translations,
 	})
 	if err != nil {
 		h.handler.RespondError(w, err)
@@ -58,6 +76,83 @@ func (h *LiveSessionHandler) StartSession(w http.ResponseWriter, r *http.Request
 	}
 
 	h.handler.RespondJSON(w, http.StatusCreated, session)
+}
+
+// AddLiveSessionLocaleRequest represents the payload for adding a locale to an existing live session.
+type AddLiveSessionLocaleRequest struct {
+	LiveSessionID uuid.UUID       `json:"live_session_id" validate:"required"`
+	Locale        entities.Locale `json:"locale" validate:"required,min=2,max=5"`
+	Title         string          `json:"title" validate:"required,min=2,max=255"`
+	Slug          string          `json:"slug" validate:"required,min=2,max=255"`
+	Summary       *string         `json:"summary,omitempty"`
+}
+
+// AddLocale handles POST /api/v1/admin/live-sessions/locale.
+func (h *LiveSessionHandler) AddLocale(w http.ResponseWriter, r *http.Request) {
+	req, ok := r.Context().Value(ValidatedBodyKey).(AddLiveSessionLocaleRequest)
+	if !ok {
+		h.handler.RespondError(w, errors.ErrInternalServer.W("Failed to validate request", ""))
+		return
+	}
+	if !req.Locale.IsValid() {
+		h.handler.RespondError(w, errors.ErrInvalidInput.W("Invalid locale", string(req.Locale)))
+		return
+	}
+
+	created, err := h.service.AddLocale(r.Context(), req.LiveSessionID, entities.CreateLiveSessionLocaleParams{
+		Locale:  req.Locale,
+		Title:   req.Title,
+		Slug:    req.Slug,
+		Summary: req.Summary,
+	})
+	if err != nil {
+		h.handler.RespondError(w, err)
+		return
+	}
+
+	h.handler.RespondJSON(w, http.StatusCreated, created)
+}
+
+// UpdateSession handles PATCH /api/v1/admin/live-sessions/{id}.
+func (h *LiveSessionHandler) UpdateSession(w http.ResponseWriter, r *http.Request) {
+	idStr := chi.URLParam(r, "id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		h.handler.RespondError(w, errors.ErrInvalidInput.W("Invalid live session ID", err.Error()))
+		return
+	}
+
+	var patch entities.LiveSessionPatch
+	if err := h.handler.ParseJSON(r, &patch); err != nil {
+		h.handler.RespondError(w, errors.ErrInvalidInput.W("Invalid payload", err.Error()))
+		return
+	}
+
+	updated, err := h.service.UpdateSession(r.Context(), id, patch)
+	if err != nil {
+		h.handler.RespondError(w, err)
+		return
+	}
+
+	h.handler.RespondJSON(w, http.StatusOK, updated)
+}
+
+// GetSessionByID handles GET /api/v1/live-sessions/{id}.
+func (h *LiveSessionHandler) GetSessionByID(w http.ResponseWriter, r *http.Request) {
+	idStr := chi.URLParam(r, "id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		h.handler.RespondError(w, errors.ErrInvalidInput.W("Invalid live session ID", err.Error()))
+		return
+	}
+
+	session, err := h.service.GetSessionByID(r.Context(), id)
+	if err != nil {
+		h.handler.RespondError(w, err)
+		return
+	}
+
+	h.handler.RespondJSON(w, http.StatusOK, session)
 }
 
 // EndSession handles POST /api/v1/admin/live-sessions/{id}/end.

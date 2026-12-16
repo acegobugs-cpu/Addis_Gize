@@ -4,7 +4,13 @@ import { Article, ArticleCreate, ArticleTranslation, ArticleUpdate, Story } from
 import { Cat, CategoryLocale } from "../types/category";
 import { Locale } from "../types/locale";
 import { MediaItemRes } from "../types/media";
-import { LiveSession, StartLiveSessionPayload } from "../types/liveSession";
+import {
+  AddLiveSessionLocalePayload,
+  LiveSession,
+  LiveSessionLocale,
+  LiveSessionPatch,
+  StartLiveSessionPayload,
+} from "../types/liveSession";
 import { AuthResponse, Invite, RegisterData, User } from "../types/user";
 // 1. Import your advanced BackendClient instance 
 import { client as backend } from "./client"; // Adjust path to your BackendClient file
@@ -278,13 +284,18 @@ export async function getActiveLiveSessions() {
 }
 
 export async function startLiveSession(data: StartLiveSessionPayload) {
-  const payload: Record<string, string> = {
-    slug: data.slug,
-    title: data.title,
+  const payload: Record<string, any> = {
+    translations: data.translations.map((tr) => ({
+      locale: tr.locale,
+      title: tr.title,
+      slug: tr.slug,
+      ...(tr.summary?.trim() ? { summary: tr.summary.trim() } : {}),
+    })),
   };
-  if (data.summary?.trim()) payload.summary = data.summary.trim();
-  if (data.category?.trim()) payload.category = data.category.trim();
   if (data.stream_url?.trim()) payload.stream_url = data.stream_url.trim();
+  if (data.category_ids && data.category_ids.length > 0) {
+    payload.category_ids = data.category_ids;
+  }
 
   const res = await backend.post("/admin/live-sessions", payload);
   return handleResponse<LiveSession>(res);
@@ -292,5 +303,28 @@ export async function startLiveSession(data: StartLiveSessionPayload) {
 
 export async function endLiveSession(id: string) {
   const res = await backend.post(`/admin/live-sessions/${id}/end`, {});
+  return handleResponse<LiveSession>(res);
+}
+
+export async function getLiveSessionById(id: string) {
+  const res = await backend.get(`/live-sessions/${id}`);
+  return handleResponse<LiveSession>(res);
+}
+
+export async function addLiveSessionLocale(data: AddLiveSessionLocalePayload) {
+  const payload: Record<string, any> = {
+    live_session_id: data.live_session_id,
+    locale: data.locale,
+    title: data.title,
+    slug: data.slug,
+  };
+  if (data.summary?.trim()) payload.summary = data.summary.trim();
+
+  const res = await backend.post("/admin/live-sessions/locale", payload);
+  return handleResponse<LiveSessionLocale>(res);
+}
+
+export async function updateLiveSession(id: string, patch: LiveSessionPatch) {
+  const res = await backend.patch(`/admin/live-sessions/${id}`, patch as Record<string, any>);
   return handleResponse<LiveSession>(res);
 }

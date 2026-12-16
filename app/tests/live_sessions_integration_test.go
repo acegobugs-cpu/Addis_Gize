@@ -70,10 +70,10 @@ func setupLiveSessionsTestInfra(t *testing.T) (*database.Postgres, *caching.Redi
 	}
 
 	ctx := context.Background()
-	if err := pgDB.Exec(ctx, "TRUNCATE TABLE live_sessions CASCADE"); err != nil {
+	if err := pgDB.Exec(ctx, "TRUNCATE TABLE live_sessions, categories CASCADE"); err != nil {
 		_ = cache.Client.Close()
 		_ = pgDB.Close(ctx)
-		t.Fatalf("failed to truncate live_sessions: %v", err)
+		t.Fatalf("failed to truncate tables: %v", err)
 	}
 	if err := cache.Client.FlushDB(ctx).Err(); err != nil {
 		_ = cache.Client.Close()
@@ -90,22 +90,45 @@ func setupLiveSessionsTestInfra(t *testing.T) (*database.Postgres, *caching.Redi
 	return pgDB, cache
 }
 
+func seedTestCategory(t *testing.T, pgDB *database.Postgres) uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+	catRepo := repositories.NewCategoryRepository(pgDB)
+
+	catLoc := entities.NewCategory(entities.LocaleEnglish, "Politics", "politics")
+	if err := catRepo.Create(ctx, catLoc); err != nil {
+		t.Fatalf("failed to seed category: %v", err)
+	}
+
+	// Find parent category ID from category_locale
+	var catID uuid.UUID
+	if err := pgDB.QueryRow(ctx, `SELECT category_id FROM category_locale WHERE id = $1`, catLoc.ID).Scan(&catID); err != nil {
+		t.Fatalf("failed to look up seeded category_id: %v", err)
+	}
+	if err := catRepo.AddLocale(ctx, entities.NewCategory(entities.LocaleAmharic, "ፖለቲካ", "politics-am"), catID); err != nil {
+		t.Fatalf("failed to add Amharic category locale: %v", err)
+	}
+	return catID
+}
+
 func TestLiveSessionRepository_Integration(t *testing.T) {
 	pgDB, _ := setupLiveSessionsTestInfra(t)
 	repo := repositories.NewLiveSessionRepository(pgDB)
 	ctx := context.Background()
 
-	summary := "Live coverage from Addis Ababa"
-	category := "news"
+	catID := seedTestCategory(t, pgDB)
+	summaryEn := "Live coverage from Addis Ababa"
+	summaryAm := "ቀጥታ ስርጭት ከአዲስ አበባ"
 	streamURL := "https://cdn.example.com/live/addis.m3u8"
 
-	// 1. CreateAndStart inserts a live session
+	// 1. CreateAndStart inserts a localized live session + category relation
 	s1, err := repo.CreateAndStart(ctx, entities.CreateLiveSessionParams{
-		Slug:      "addis-live-1",
-		Title:     "Addis Live 1",
-		Summary:   &summary,
-		Category:  &category,
-		StreamURL: &streamURL,
+		StreamURL:   &streamURL,
+		CategoryIDs: []uuid.UUID{catID},
+		Translations: []entities.CreateLiveSessionLocaleParams{
+			{Locale: entities.LocaleEnglish, Slug: "addis-live-1", Title: "Addis Live 1", Summary: &summaryEn},
+			{Locale: entities.LocaleAmharic, Slug: "addis-live-1-am", Title: "አዲስ ቀጥታ 1", Summary: &summaryAm},
+		},
 	})
 	if err != nil {
 		t.Fatalf("CreateAndStart failed: %v", err)
@@ -113,36 +136,45 @@ func TestLiveSessionRepository_Integration(t *testing.T) {
 	if s1.Status != entities.LiveSessionStatusLive || s1.Version != 1 || s1.StartedAt == nil || s1.EndedAt != nil {
 		t.Fatalf("unexpected created session state: %+v", s1)
 	}
+	if len(s1.Translations) != 2 {
+		t.Fatalf("expected 2 translations, got %d", len(s1.Translations))
+	}
+	if len(s1.Categories) != 1 || s1.Categories[0].ID != catID || s1.Categories[0].Translations[entities.LocaleAmharic].Name != "ፖለቲካ" {
+		t.Fatalf("unexpected categories on created session: %+v", s1.Categories)
+	}
 
-	// 2. Duplicate slug returns ErrConflict
+	// 2. Duplicate (locale, slug) returns ErrConflict
 	_, err = repo.CreateAndStart(ctx, entities.CreateLiveSessionParams{
-		Slug:  "addis-live-1",
-		Title: "Duplicate Slug",
+		Translations: []entities.CreateLiveSessionLocaleParams{
+			{Locale: entities.LocaleEnglish, Slug: "addis-live-1", Title: "Duplicate Slug"},
+		},
 	})
-	if !stdErrors.Is(err, errors.ErrConflict) {
-		var appErr *errors.AppError
-		if !stdErrors.As(err, &appErr) || appErr.StatusCode != errors.ErrConflict.StatusCode {
-			t.Fatalf("expected ErrConflict on duplicate slug, got %v", err)
-		}
+	var appErr *errors.AppError
+	if !stdErrors.As(err, &appErr) || appErr.StatusCode != errors.ErrConflict.StatusCode {
+		t.Fatalf("expected ErrConflict on duplicate (locale, slug), got %v", err)
 	}
 
 	// 3. Create a second live session (ordered newer)
 	time.Sleep(10 * time.Millisecond)
 	s2, err := repo.CreateAndStart(ctx, entities.CreateLiveSessionParams{
-		Slug:  "addis-live-2",
-		Title: "Addis Live 2",
+		Translations: []entities.CreateLiveSessionLocaleParams{
+			{Locale: entities.LocaleEnglish, Slug: "addis-live-2", Title: "Addis Live 2"},
+		},
 	})
 	if err != nil {
 		t.Fatalf("CreateAndStart second session failed: %v", err)
 	}
 
-	// 4. ListLive returns both ordered by started_at DESC
+	// 4. ListLive returns both ordered by started_at DESC with translations & categories
 	liveList, err := repo.ListLive(ctx)
 	if err != nil {
 		t.Fatalf("ListLive failed: %v", err)
 	}
 	if len(liveList) != 2 || liveList[0].ID != s2.ID || liveList[1].ID != s1.ID {
 		t.Fatalf("unexpected ListLive order/count: %+v", liveList)
+	}
+	if len(liveList[1].Translations) != 2 || len(liveList[1].Categories) != 1 {
+		t.Fatalf("expected hydrated translations and categories on ListLive: %+v", liveList[1])
 	}
 
 	// 5. EndSession transitions to ended and bumps version
@@ -156,7 +188,6 @@ func TestLiveSessionRepository_Integration(t *testing.T) {
 
 	// 6. Ending again returns ErrConflict
 	_, err = repo.EndSession(ctx, s1.ID)
-	var appErr *errors.AppError
 	if !stdErrors.As(err, &appErr) || appErr.StatusCode != errors.ErrConflict.StatusCode {
 		t.Fatalf("expected ErrConflict when ending already-ended session, got %v", err)
 	}
@@ -172,30 +203,30 @@ func TestLiveSessionService_RedisSnapshotAndMultiInstancePubSub_Integration(t *t
 	pgDB, cache := setupLiveSessionsTestInfra(t)
 	ctx := context.Background()
 
+	catID := seedTestCategory(t, pgDB)
 	repo := repositories.NewLiveSessionRepository(pgDB)
-	// Simulate two separate Go chi instances sharing Postgres & Redis.
 	svcA := services.NewLiveSessionService(repo, cache)
 	svcB := services.NewLiveSessionService(repo, cache)
 
 	svcA.StartSubscriber(ctx)
 	defer svcA.StopSubscriber()
-
-	// Give Pub/Sub subscription a moment to register with Redis.
 	time.Sleep(100 * time.Millisecond)
 
 	subCh, unsub := svcA.Subscribe()
 	defer unsub()
 
-	// Instance B starts a session -> Instance A's subscriber receives session_started.
+	// Instance B starts a localized session -> Instance A's subscriber receives session_started.
 	started, err := svcB.StartSession(ctx, entities.CreateLiveSessionParams{
-		Slug:  "election-desk",
-		Title: "Election Desk Live",
+		CategoryIDs: []uuid.UUID{catID},
+		Translations: []entities.CreateLiveSessionLocaleParams{
+			{Locale: entities.LocaleEnglish, Slug: "election-desk", Title: "Election Desk Live"},
+			{Locale: entities.LocaleAmharic, Slug: "mircha-desk", Title: "የምርጫ ዴስክ ቀጥታ"},
+		},
 	})
 	if err != nil {
 		t.Fatalf("StartSession failed: %v", err)
 	}
 
-	// Verify Redis Hash snapshot has the session.
 	rawVal, err := cache.Client.HGet(ctx, services.RedisActiveSessionsKey, started.ID.String()).Result()
 	if err != nil {
 		t.Fatalf("expected session in Redis Hash %s: %v", services.RedisActiveSessionsKey, err)
@@ -204,7 +235,7 @@ func TestLiveSessionService_RedisSnapshotAndMultiInstancePubSub_Integration(t *t
 	if err := json.Unmarshal([]byte(rawVal), &cached); err != nil {
 		t.Fatalf("failed to unmarshal Redis Hash value: %v", err)
 	}
-	if cached.ID != started.ID || cached.Slug != started.Slug {
+	if cached.ID != started.ID || len(cached.Translations) != 2 || len(cached.Categories) != 1 {
 		t.Fatalf("Redis Hash mismatch: got %+v, want %+v", cached, started)
 	}
 
@@ -217,8 +248,8 @@ func TestLiveSessionService_RedisSnapshotAndMultiInstancePubSub_Integration(t *t
 		if err := json.Unmarshal(evt.Payload, &payload); err != nil {
 			t.Fatalf("failed to unmarshal session_started payload: %v", err)
 		}
-		if payload.ID != started.ID {
-			t.Fatalf("expected session ID %s, got %s", started.ID, payload.ID)
+		if payload.ID != started.ID || len(payload.Translations) != 2 {
+			t.Fatalf("expected localized session ID %s, got %+v", started.ID, payload)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for session_started on Instance A")
@@ -235,8 +266,8 @@ func TestLiveSessionService_RedisSnapshotAndMultiInstancePubSub_Integration(t *t
 	if err != nil {
 		t.Fatalf("GetActiveSnapshot failed: %v", err)
 	}
-	if len(snapshot) != 1 || snapshot[0].ID != started.ID {
-		t.Fatalf("expected snapshot with 1 session after SyncSnapshotFromDB, got %+v", snapshot)
+	if len(snapshot) != 1 || snapshot[0].ID != started.ID || len(snapshot[0].Categories) != 1 {
+		t.Fatalf("expected snapshot with 1 localized session after SyncSnapshotFromDB, got %+v", snapshot)
 	}
 
 	// Instance B ends the session -> Redis HDEL + Instance A receives session_ended.
@@ -325,6 +356,8 @@ func TestLiveSessions_HTTP_And_SSE_EndToEnd_Integration(t *testing.T) {
 	pgDB, cache := setupLiveSessionsTestInfra(t)
 	ctx := context.Background()
 
+	catID := seedTestCategory(t, pgDB)
+
 	cfg := &config.Config{
 		Server: config.ServerConfig{
 			Environment: "test",
@@ -366,7 +399,6 @@ func TestLiveSessions_HTTP_And_SSE_EndToEnd_Integration(t *testing.T) {
 	srv := httptest.NewServer(router)
 	defer srv.Close()
 
-	// Generate valid admin JWT + obtain CSRF token/cookie.
 	accessToken, _, err := tokenMgr.GenerateAccessToken(&entities.User{ID: uuid.New()})
 	if err != nil {
 		t.Fatalf("failed to generate access token: %v", err)
@@ -407,8 +439,14 @@ func TestLiveSessions_HTTP_And_SSE_EndToEnd_Integration(t *testing.T) {
 		return resp
 	}
 
-	// 1. Admin starts Session 1
-	resp1 := doAdminPost("/api/v1/admin/live-sessions", []byte(`{"slug":"morning-brief","title":"Morning Brief"}`))
+	// 1. Admin starts Session 1 with localized translation and category_ids
+	body1 := fmt.Sprintf(`{
+		"category_ids": ["%s"],
+		"translations": [
+			{"locale": "am", "slug": "morning-brief-am", "title": "የጠዋት ዜና"}
+		]
+	}`, catID)
+	resp1 := doAdminPost("/api/v1/admin/live-sessions", []byte(body1))
 	if resp1.StatusCode != http.StatusCreated {
 		t.Fatalf("expected 201 creating session 1, got %d", resp1.StatusCode)
 	}
@@ -442,12 +480,16 @@ func TestLiveSessions_HTTP_And_SSE_EndToEnd_Integration(t *testing.T) {
 	if err := json.Unmarshal([]byte(snapEvt.Data), &snapSessions); err != nil {
 		t.Fatalf("failed to unmarshal snapshot data: %v", err)
 	}
-	if len(snapSessions) != 1 || snapSessions[0].ID != session1.ID {
+	if len(snapSessions) != 1 || snapSessions[0].ID != session1.ID || len(snapSessions[0].Categories) != 1 {
 		t.Fatalf("unexpected initial snapshot: %+v", snapSessions)
 	}
 
 	// 3. Admin starts Session 2 -> open SSE client receives session_started
-	resp2 := doAdminPost("/api/v1/admin/live-sessions", []byte(`{"slug":"evening-news","title":"Evening News"}`))
+	resp2 := doAdminPost("/api/v1/admin/live-sessions", []byte(`{
+		"translations": [
+			{"locale": "en", "slug": "evening-news", "title": "Evening News"}
+		]
+	}`))
 	if resp2.StatusCode != http.StatusCreated {
 		t.Fatalf("expected 201 creating session 2, got %d", resp2.StatusCode)
 	}
@@ -469,11 +511,71 @@ func TestLiveSessions_HTTP_And_SSE_EndToEnd_Integration(t *testing.T) {
 	if err := json.Unmarshal([]byte(startedEvt.Data), &startedPayload); err != nil {
 		t.Fatalf("failed to unmarshal session_started data: %v", err)
 	}
-	if startedPayload.ID != session2.ID {
-		t.Fatalf("expected session 2 ID %s, got %s", session2.ID, startedPayload.ID)
+	if startedPayload.ID != session2.ID || len(startedPayload.Translations) != 1 {
+		t.Fatalf("expected session 2 ID %s, got %+v", session2.ID, startedPayload)
 	}
 
-	// 4. Admin ends Session 1 -> open SSE client receives session_ended
+	// 4. Admin adds a locale to Session 1 -> open SSE client receives session_updated
+	addLocaleBody := fmt.Sprintf(`{
+		"live_session_id": "%s",
+		"locale": "en",
+		"slug": "morning-brief-en",
+		"title": "Morning Brief EN"
+	}`, session1.ID)
+	addLocaleResp := doAdminPost("/api/v1/admin/live-sessions/locale", []byte(addLocaleBody))
+	addLocaleResp.Body.Close()
+	if addLocaleResp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201 adding locale to session 1, got %d", addLocaleResp.StatusCode)
+	}
+
+	updatedEvt1 := readNextSSEEvent(t, scanner, 3*time.Second)
+	if updatedEvt1.Event != entities.LiveEventSessionUpdated {
+		t.Fatalf("expected %q event after add-locale, got %q", entities.LiveEventSessionUpdated, updatedEvt1.Event)
+	}
+	var updatedPayload1 entities.LiveSession
+	if err := json.Unmarshal([]byte(updatedEvt1.Data), &updatedPayload1); err != nil {
+		t.Fatalf("failed to unmarshal session_updated data: %v", err)
+	}
+	if updatedPayload1.ID != session1.ID || len(updatedPayload1.Translations) != 2 {
+		t.Fatalf("expected 2 translations on session 1 after add-locale, got %+v", updatedPayload1)
+	}
+
+	// 5. Admin updates Session 1 via PATCH -> open SSE client receives session_updated
+	patchReq, err := http.NewRequest(http.MethodPatch, srv.URL+"/api/v1/admin/live-sessions/"+session1.ID.String(), bytes.NewBufferString(`{
+		"translation": {"locale": "en", "title": "Morning Brief EN Updated"}
+	}`))
+	if err != nil {
+		t.Fatalf("NewRequest PATCH failed: %v", err)
+	}
+	patchReq.Header.Set("Content-Type", "application/json")
+	patchReq.Header.Set("Authorization", "Bearer "+accessToken)
+	patchReq.Header.Set("X-CSRF-Token", csrfToken)
+	for _, c := range csrfCookies {
+		patchReq.AddCookie(c)
+	}
+	patchResp, err := http.DefaultClient.Do(patchReq)
+	if err != nil {
+		t.Fatalf("PATCH failed: %v", err)
+	}
+	patchResp.Body.Close()
+	if patchResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 patching session 1, got %d", patchResp.StatusCode)
+	}
+
+	updatedEvt2 := readNextSSEEvent(t, scanner, 3*time.Second)
+	if updatedEvt2.Event != entities.LiveEventSessionUpdated {
+		t.Fatalf("expected %q event after patch, got %q", entities.LiveEventSessionUpdated, updatedEvt2.Event)
+	}
+	var updatedPayload2 entities.LiveSession
+	if err := json.Unmarshal([]byte(updatedEvt2.Data), &updatedPayload2); err != nil {
+		t.Fatalf("failed to unmarshal session_updated data: %v", err)
+	}
+	enTr := updatedPayload2.TranslationForLocale(entities.LocaleEnglish)
+	if enTr == nil || enTr.Title != "Morning Brief EN Updated" {
+		t.Fatalf("expected updated EN title, got %+v", enTr)
+	}
+
+	// 6. Admin ends Session 1 -> open SSE client receives session_ended
 	endResp := doAdminPost("/api/v1/admin/live-sessions/"+session1.ID.String()+"/end", nil)
 	endResp.Body.Close()
 	if endResp.StatusCode != http.StatusOK {

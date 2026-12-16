@@ -84,6 +84,70 @@ func (s *LiveSessionService) StartSession(ctx context.Context, params entities.C
 	return session, nil
 }
 
+// GetSessionByID fetches a single live session with all translations and categories.
+func (s *LiveSessionService) GetSessionByID(ctx context.Context, id uuid.UUID) (*entities.LiveSession, error) {
+	return s.repo.FindByID(ctx, id)
+}
+
+// AddLocale adds a new localized translation to an existing live session.
+// If the session is currently live, it refreshes Redis and publishes a session_updated event.
+func (s *LiveSessionService) AddLocale(ctx context.Context, sessionID uuid.UUID, params entities.CreateLiveSessionLocaleParams) (*entities.LiveSessionLocale, error) {
+	session, createdLocale, err := s.repo.AddLocale(ctx, sessionID, params)
+	if err != nil {
+		return nil, err
+	}
+
+	if session.Status == entities.LiveSessionStatusLive {
+		if err := s.syncAndPublishUpdate(ctx, session); err != nil {
+			return nil, err
+		}
+	}
+
+	return createdLocale, nil
+}
+
+// UpdateSession updates a live session's metadata, categories, and/or translation.
+// If the session is currently live, it refreshes Redis and publishes a session_updated event.
+func (s *LiveSessionService) UpdateSession(ctx context.Context, id uuid.UUID, patch entities.LiveSessionPatch) (*entities.LiveSession, error) {
+	session, err := s.repo.Update(ctx, id, patch)
+	if err != nil {
+		return nil, err
+	}
+
+	if session.Status == entities.LiveSessionStatusLive {
+		if err := s.syncAndPublishUpdate(ctx, session); err != nil {
+			return nil, err
+		}
+	}
+
+	return session, nil
+}
+
+func (s *LiveSessionService) syncAndPublishUpdate(ctx context.Context, session *entities.LiveSession) error {
+	sessionJSON, err := json.Marshal(session)
+	if err != nil {
+		return fmt.Errorf("failed to marshal updated live session: %w", err)
+	}
+
+	if err := s.redis.HSet(ctx, RedisActiveSessionsKey, session.ID.String(), sessionJSON).Err(); err != nil {
+		logger.Error("Failed to update Redis active sessions snapshot on update",
+			zap.String("session_id", session.ID.String()),
+			zap.Error(err),
+		)
+		return fmt.Errorf("failed to update Redis active snapshot: %w", err)
+	}
+
+	if err := s.publishEvent(ctx, entities.LiveEventSessionUpdated, sessionJSON); err != nil {
+		logger.Error("Failed to publish session_updated event",
+			zap.String("session_id", session.ID.String()),
+			zap.Error(err),
+		)
+		return fmt.Errorf("failed to publish session_updated event: %w", err)
+	}
+
+	return nil
+}
+
 // EndSession marks a live session as ended in Postgres, removes it from the
 // Redis active-sessions snapshot, and publishes a session_ended event.
 func (s *LiveSessionService) EndSession(ctx context.Context, id uuid.UUID) (*entities.LiveSession, error) {

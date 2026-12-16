@@ -5,10 +5,14 @@ import Link from "next/link";
 import { Radio, ExternalLink, ChevronDown } from "lucide-react";
 import { useLiveSessions } from "./LiveSessionsProvider";
 import { useLocale } from "./TranslationProvider";
+import {
+  pickLiveSessionCategories,
+  pickLiveSessionLocale,
+} from "@/types/liveSession";
 
 export default function HeaderLiveButton() {
   const { activeSessions } = useLiveSessions();
-  const lan = useLocale();
+  const lan = useLocale() || "am";
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -68,32 +72,38 @@ export default function HeaderLiveButton() {
           </div>
 
           <ul className="max-h-80 divide-y divide-border overflow-y-auto">
-            {activeSessions.map((session) => (
-              <li key={session.id}>
-                <Link
-                  href={`/${lan || "am"}/live/${session.slug}`}
-                  onClick={() => setOpen(false)}
-                  className="flex items-start justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface"
-                >
-                  <div className="min-w-0 flex-1">
-                    {session.category && (
-                      <span className="mb-0.5 block text-[10px] font-semibold uppercase tracking-wider text-red-600">
-                        {session.category}
-                      </span>
-                    )}
-                    <p className="truncate text-sm font-semibold text-ink">
-                      {session.title}
-                    </p>
-                    {session.summary && (
-                      <p className="mt-0.5 line-clamp-2 text-xs text-muted">
-                        {session.summary}
+            {activeSessions.map((session) => {
+              const tr = pickLiveSessionLocale(session, lan);
+              if (!tr) return null;
+              const categoryNames = pickLiveSessionCategories(session, lan);
+
+              return (
+                <li key={session.id}>
+                  <Link
+                    href={`/${lan}/live/${tr.slug}`}
+                    onClick={() => setOpen(false)}
+                    className="flex items-start justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface"
+                  >
+                    <div className="min-w-0 flex-1">
+                      {categoryNames.length > 0 && (
+                        <span className="mb-0.5 block truncate text-[10px] font-semibold uppercase tracking-wider text-red-600">
+                          {categoryNames.join(" • ")}
+                        </span>
+                      )}
+                      <p className="truncate text-sm font-semibold text-ink">
+                        {tr.title}
                       </p>
-                    )}
-                  </div>
-                  <ExternalLink size={14} className="mt-1 shrink-0 text-muted" />
-                </Link>
-              </li>
-            ))}
+                      {tr.summary && (
+                        <p className="mt-0.5 line-clamp-2 text-xs text-muted">
+                          {tr.summary}
+                        </p>
+                      )}
+                    </div>
+                    <ExternalLink size={14} className="mt-1 shrink-0 text-muted" />
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

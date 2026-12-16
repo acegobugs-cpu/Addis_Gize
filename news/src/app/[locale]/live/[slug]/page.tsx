@@ -4,6 +4,10 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { Radio, ArrowLeft, ExternalLink } from "lucide-react";
 import { useLiveSessions } from "@/app/components/LiveSessionsProvider";
+import {
+  pickLiveSessionCategories,
+  pickLiveSessionLocale,
+} from "@/types/liveSession";
 
 export default function LiveSessionPage() {
   const params = useParams<{ locale: string; slug: string }>();
@@ -11,7 +15,9 @@ export default function LiveSessionPage() {
   const locale = params?.locale || "am";
   const slug = params?.slug;
 
-  const session = activeSessions.find((s) => s.slug === slug);
+  const session = activeSessions.find((s) =>
+    s.translations?.some((t) => t.slug === slug)
+  );
 
   if (!session) {
     return (
@@ -36,6 +42,11 @@ export default function LiveSessionPage() {
     );
   }
 
+  const tr =
+    pickLiveSessionLocale(session, locale) ||
+    session.translations.find((t) => t.slug === slug);
+  const categoryNames = pickLiveSessionCategories(session, locale);
+
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
       <div className="mb-4 flex items-center justify-between">
@@ -53,16 +64,16 @@ export default function LiveSessionPage() {
       </div>
 
       <div className="rounded-xl border border-border bg-surface p-6 shadow-sm">
-        {session.category && (
+        {categoryNames.length > 0 && (
           <span className="text-xs font-semibold uppercase tracking-wider text-red-600">
-            {session.category}
+            {categoryNames.join(" • ")}
           </span>
         )}
         <h1 className="mt-1 text-2xl font-bold text-ink md:text-3xl">
-          {session.title}
+          {tr?.title}
         </h1>
-        {session.summary && (
-          <p className="mt-3 text-base text-muted">{session.summary}</p>
+        {tr?.summary && (
+          <p className="mt-3 text-base text-muted">{tr.summary}</p>
         )}
 
         {session.stream_url ? (
@@ -70,7 +81,7 @@ export default function LiveSessionPage() {
             <div className="aspect-video w-full overflow-hidden rounded-lg border border-border bg-black">
               <iframe
                 src={session.stream_url}
-                title={session.title}
+                title={tr?.title || "Live Stream"}
                 className="h-full w-full"
                 allow="autoplay; fullscreen; picture-in-picture"
                 allowFullScreen
