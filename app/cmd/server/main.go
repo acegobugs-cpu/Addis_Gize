@@ -93,6 +93,7 @@ func main() {
 	authEmailRepo := repositories.NewAuthorizedEmailRepository(db)
 	invitesRepo := repositories.NewInvitesRepository(db)
 	mediaRepo := repositories.NewMediaRepository(db)
+	liveSessionRepo := repositories.NewLiveSessionRepository(db)
 
 	// Seed superadmin user
 	if err := seedSuperuser(context.Background(), userRepo, cfg); err != nil {
@@ -128,6 +129,12 @@ func main() {
 	authEmailService := services.NewAuthorizedEmailService(authEmailRepo, userRepo)
 	mediaService := services.NewMediaService(mediaRepo, storageSvc, cfg.Storage.MaxFileSize, cfg.Storage.PublicURL)
 	searchService := services.NewSearchService(es)
+	liveSessionService := services.NewLiveSessionService(liveSessionRepo, cache)
+
+	if err := liveSessionService.SyncSnapshotFromDB(ctx); err != nil {
+		logger.Warn("Failed to sync initial live sessions snapshot to Redis", zap.Error(err))
+	}
+	liveSessionService.StartSubscriber(ctx)
 
 	// Initialize HTTP handlers
 	authHandler := handlers.NewAuthHandler(authService, cfg)
@@ -136,6 +143,7 @@ func main() {
 	categoryHandler := handlers.NewCategoryHandler(categoryService)
 	authEmailHandler := handlers.NewAuthorizedEmailHandler(authEmailService)
 	mediaHandler := handlers.NewMediaHandler(mediaService)
+	liveSessionHandler := handlers.NewLiveSessionHandler(liveSessionService)
 
 	// Initialize HTTP router
 	router := httpInterface.NewRouter(
@@ -147,6 +155,7 @@ func main() {
 		categoryHandler,
 		authEmailHandler,
 		mediaHandler,
+		liveSessionHandler,
 		tokenManager,
 	)
 
@@ -178,8 +187,9 @@ func main() {
 	sig := <-quit
 	logger.Info("Shutdown signal received", zap.String("signal", sig.String()))
 
-	// 1. Stop background cron worker first (prevents new jobs from starting during shutdown)
+	// 1. Stop background cron worker and live session subscriber first
 	mediaWorker.Stop()
+	liveSessionService.StopSubscriber()
 
 	// 2. Perform HTTP server & database graceful shutdown
 	GracefulShutdown(context.Background(), server, db, cfg.Server.ShutdownTimeout)

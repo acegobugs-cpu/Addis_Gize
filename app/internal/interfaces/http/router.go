@@ -31,9 +31,10 @@ type Router struct {
 	authHandler      *handlers.AuthHandler
 	articleHandler   *handlers.ArticleHandler
 	categoryHandler  *handlers.CategoryHandler
-	authEmailHandler *handlers.AuthorizedEmailHandler
-	mediaHandler     *handlers.MediaHandler
-	csrfProtection   *middleware.CSRFProtection
+	authEmailHandler   *handlers.AuthorizedEmailHandler
+	mediaHandler       *handlers.MediaHandler
+	liveSessionHandler *handlers.LiveSessionHandler
+	csrfProtection     *middleware.CSRFProtection
 	authMiddleware   *middleware.AuthMiddleware
 }
 
@@ -47,6 +48,7 @@ func NewRouter(
 	categoryHandler *handlers.CategoryHandler,
 	authEmailHandler *handlers.AuthorizedEmailHandler,
 	mediaHandler *handlers.MediaHandler,
+	liveSessionHandler *handlers.LiveSessionHandler,
 	tokenManager *token.TokenManager,
 ) *Router {
 	r := chi.NewRouter()
@@ -69,9 +71,10 @@ func NewRouter(
 		authHandler:      authHandler,
 		articleHandler:   articleHandler,
 		categoryHandler:  categoryHandler,
-		authEmailHandler: authEmailHandler,
-		mediaHandler:     mediaHandler,
-		csrfProtection:   csrfProtection,
+		authEmailHandler:   authEmailHandler,
+		mediaHandler:       mediaHandler,
+		liveSessionHandler: liveSessionHandler,
+		csrfProtection:     csrfProtection,
 		authMiddleware:   authMiddleware,
 	}
 
@@ -131,8 +134,17 @@ func (r *Router) setupMiddleware(l *limiter.Limiter) {
 
 	r.router.Use(chiMiddleware.Recoverer)
 	r.router.Use(chiMiddleware.Logger)
-	r.router.Use(middleware.Timeout(r.config.Server.ReadTimeout))
-	r.router.Use(middleware.ContentType)
+	timeoutMiddleware := middleware.Timeout(r.config.Server.ReadTimeout)
+	r.router.Use(func(next http.Handler) http.Handler {
+		timed := timeoutMiddleware(middleware.ContentType(next))
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if strings.HasSuffix(req.URL.Path, "/live-sessions/stream") {
+				next.ServeHTTP(w, req)
+				return
+			}
+			timed.ServeHTTP(w, req)
+		})
+	})
 
 	// CORS
 	corsMiddleware := cors.New(cors.Options{
@@ -280,6 +292,20 @@ func (r *Router) setupRoutes(l *limiter.Limiter) {
 				// router.Put("/:id")
 				// router.Delete("/:id")
 			})
+		})
+
+		// Public live session snapshot & SSE stream
+		router.Route("/live-sessions", func(router chi.Router) {
+			router.Get("/", r.liveSessionHandler.ListActiveSessions)
+			router.Get("/stream", r.liveSessionHandler.Stream)
+		})
+
+		// Admin live session management routes
+		router.Route("/admin/live-sessions", func(router chi.Router) {
+			router.Use(r.csrfProtection.Middleware)
+			router.Use(r.authMiddleware.Middleware)
+			router.Post("/", handlers.ValidateBody[handlers.StartLiveSessionRequest](r.handler, r.liveSessionHandler.StartSession))
+			router.Post("/{id}/end", r.liveSessionHandler.EndSession)
 		})
 	})
 }
