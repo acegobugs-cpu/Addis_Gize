@@ -13,6 +13,7 @@ import {
   Group,
   HardDrive,
   Users,
+  Radio,
 } from "lucide-react";
 
 export default function Panel() {
@@ -44,6 +45,13 @@ export default function Panel() {
       icon: <HardDrive size={18} />,
       links: [
         { name: "Library", href: "/files" },
+      ],
+    },
+    {
+      label: "Live Streams",
+      icon: <Radio size={18} />,
+      links: [
+        { name: "Manage Live", href: "/live-sessions" },
       ],
     },
     {

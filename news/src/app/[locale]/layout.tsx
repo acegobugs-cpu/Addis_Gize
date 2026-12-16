@@ -7,6 +7,8 @@ import Header from "../components/Header";
 import CategoryGrid from "../components/CategoryGrid";
 import Footer from "../components/Footer";
 import TranslationProvider from "../components/TranslationProvider";
+import { LiveSessionsProvider } from "../components/LiveSessionsProvider";
+import LiveSessionBanner from "../components/LiveSessionBanner";
 import { fetchCategories } from "../lib/fetch";
 import CategoryPage from "./section/[slug]/page";
 import { isValidLocale, SUPPORTED_LOCALES } from "@/types/locale";
@@ -60,10 +62,13 @@ export default async function LocaleLayout({
     >
       <body className="min-h-full flex flex-col">
         <TranslationProvider>
-          <Header sections={categories} />
-          <main className="flex-1">{children}</main>
-          <CategoryGrid categories={categories} />
-          <Footer />
+          <LiveSessionsProvider>
+            <Header sections={categories} />
+            <main className="flex-1">{children}</main>
+            <CategoryGrid categories={categories} />
+            <Footer />
+            <LiveSessionBanner />
+          </LiveSessionsProvider>
         </TranslationProvider>
       </body>
     </html>

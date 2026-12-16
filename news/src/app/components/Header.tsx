@@ -16,6 +16,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useLocale } from './TranslationProvider';
 import { Locale, SUPPORTED_LOCALES } from '@/types/locale';
 import { CategoryLocale} from '@/types/category';
+import HeaderLiveButton from './HeaderLiveButton';
 
 // 1. Define Supported Languages and Component Interfaces
 const NAME = ({lan}: {lan: Locale}) =>{
@@ -218,7 +219,8 @@ export default function Header({ sections }: HeaderProps) {
         <div className="hidden md:block max-w-7xl mx-auto p-4">
           <div className="relative flex justify-between items-center">
             <NAME lan={lan} />
-            <div className="hidden md:block">
+            <div className="hidden md:flex items-center gap-4">
+              <HeaderLiveButton />
               <LanguageSwitcher />
             </div>
           </div>
@@ -265,9 +267,12 @@ export default function Header({ sections }: HeaderProps) {
         <div className="md:hidden max-w-7xl mx-auto p-4">
           <div className="relative flex justify-between items-center">
             <NAME lan={lan} />
-            <button className="text-ink p-1 rounded hover:bg-surface" onClick={() => setIsOpen(!isOpen)}>
-              {isOpen ? <X size={24} /> : <Menu size={24} />}
-            </button>
+            <div className="flex items-center gap-2">
+              <HeaderLiveButton />
+              <button className="text-ink p-1 rounded hover:bg-surface" onClick={() => setIsOpen(!isOpen)}>
+                {isOpen ? <X size={24} /> : <Menu size={24} />}
+              </button>
+            </div>
           </div>
         <nav
           ref={sidePanelRef}
@@ -344,7 +349,10 @@ export default function Header({ sections }: HeaderProps) {
               <ChevronRightIcon className="h-5 w-5" />
             </button>
           </div>
-          <HeaderSearchBar searchValue={searchValue} handleSearch={onSearch} />
+          <div className="flex items-center gap-3">
+            <HeaderLiveButton />
+            <HeaderSearchBar searchValue={searchValue} handleSearch={onSearch} />
+          </div>
         </nav>
       </header>
       <MainSearchBar searchValue={searchValue} handleSearch={onSearch} />

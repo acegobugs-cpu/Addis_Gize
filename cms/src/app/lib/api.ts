@@ -4,6 +4,7 @@ import { Article, ArticleCreate, ArticleTranslation, ArticleUpdate, Story } from
 import { Cat, CategoryLocale } from "../types/category";
 import { Locale } from "../types/locale";
 import { MediaItemRes } from "../types/media";
+import { LiveSession, StartLiveSessionPayload } from "../types/liveSession";
 import { AuthResponse, Invite, RegisterData, User } from "../types/user";
 // 1. Import your advanced BackendClient instance 
 import { client as backend } from "./client"; // Adjust path to your BackendClient file
@@ -265,4 +266,31 @@ export async function getPresignedUrl(metadata: {
 export async function confirmSave(keys : string[]){
   const res = await backend.post("/uploads/confirm", undefined, {body: JSON.stringify({storageKeys: keys})})
   return handleResponse<MediaItemRes[]>(res);
+}
+
+// ==========================================
+// LIVE SESSIONS ACTIONS
+// ==========================================
+
+export async function getActiveLiveSessions() {
+  const res = await backend.get("/live-sessions");
+  return handleResponse<LiveSession[]>(res);
+}
+
+export async function startLiveSession(data: StartLiveSessionPayload) {
+  const payload: Record<string, string> = {
+    slug: data.slug,
+    title: data.title,
+  };
+  if (data.summary?.trim()) payload.summary = data.summary.trim();
+  if (data.category?.trim()) payload.category = data.category.trim();
+  if (data.stream_url?.trim()) payload.stream_url = data.stream_url.trim();
+
+  const res = await backend.post("/admin/live-sessions", payload);
+  return handleResponse<LiveSession>(res);
+}
+
+export async function endLiveSession(id: string) {
+  const res = await backend.post(`/admin/live-sessions/${id}/end`, {});
+  return handleResponse<LiveSession>(res);
 }

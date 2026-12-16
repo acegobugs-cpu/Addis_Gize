@@ -23,19 +23,19 @@ import (
 
 // Router represents the HTTP router
 type Router struct {
-	router           *chi.Mux
-	config           *config.Config
-	cache            *caching.RedisCache
-	handler          *handlers.Handler
-	userHandler      *handlers.UserHandler
-	authHandler      *handlers.AuthHandler
-	articleHandler   *handlers.ArticleHandler
-	categoryHandler  *handlers.CategoryHandler
+	router             *chi.Mux
+	config             *config.Config
+	cache              *caching.RedisCache
+	handler            *handlers.Handler
+	userHandler        *handlers.UserHandler
+	authHandler        *handlers.AuthHandler
+	articleHandler     *handlers.ArticleHandler
+	categoryHandler    *handlers.CategoryHandler
 	authEmailHandler   *handlers.AuthorizedEmailHandler
 	mediaHandler       *handlers.MediaHandler
 	liveSessionHandler *handlers.LiveSessionHandler
 	csrfProtection     *middleware.CSRFProtection
-	authMiddleware   *middleware.AuthMiddleware
+	authMiddleware     *middleware.AuthMiddleware
 }
 
 // NewRouter creates a new HTTP router
@@ -63,19 +63,19 @@ func NewRouter(
 	authMiddleware := middleware.NewAuthMiddleware(tokenManager)
 
 	router := &Router{
-		router:           r,
-		config:           config,
-		cache:            cache,
-		handler:          handlers.NewHandler(),
-		userHandler:      userHandler,
-		authHandler:      authHandler,
-		articleHandler:   articleHandler,
-		categoryHandler:  categoryHandler,
+		router:             r,
+		config:             config,
+		cache:              cache,
+		handler:            handlers.NewHandler(),
+		userHandler:        userHandler,
+		authHandler:        authHandler,
+		articleHandler:     articleHandler,
+		categoryHandler:    categoryHandler,
 		authEmailHandler:   authEmailHandler,
 		mediaHandler:       mediaHandler,
 		liveSessionHandler: liveSessionHandler,
 		csrfProtection:     csrfProtection,
-		authMiddleware:   authMiddleware,
+		authMiddleware:     authMiddleware,
 	}
 
 	router.MountRoutes()
